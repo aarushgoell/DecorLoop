@@ -2,11 +2,13 @@ package com.decorloop.dto;
 
 import java.math.BigDecimal;
 
-public record DecorKitResponse(
+import com.decorloop.entity.KitCategory;
 
+public record DecorKitResponse(
+        
         Long id,
         String title,
-        String category,
+        KitCategory category,
         BigDecimal pricePerDay,
         BigDecimal securityDeposit,
         String city) {

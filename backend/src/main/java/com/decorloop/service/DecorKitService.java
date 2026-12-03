@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 
 import com.decorloop.dto.CreateDecorKitRequest;
 import com.decorloop.dto.DecorKitResponse;
+import com.decorloop.entity.KitCategory;
 
 @Service
 public class DecorKitService {
@@ -23,13 +24,13 @@ public class DecorKitService {
         kits.add(new DecorKitResponse(
                 1L,
                 "Birthday Balloon Arch Kit",
-                "BIRTHDAY",
+                KitCategory.BIRTHDAY,
                 new BigDecimal("1200.00"),
                 new BigDecimal("500.00"),
                 "Jaipur"));
         kits.add(new DecorKitResponse(2L,
                 "Anniversary Candlelight Backdrop",
-                "ANNIVERSARY",
+                KitCategory.ANNIVERSARY,
                 new BigDecimal("1500.00"),
                 new BigDecimal("600.00"),
                 "Delhi"));
@@ -47,27 +48,21 @@ public class DecorKitService {
                 .findFirst();
     }
 
-    public DecorKitResponse createKit(CreateDecorKitRequest request){
-
+    public DecorKitResponse createKit(CreateDecorKitRequest request) {
 
         Long id = idCounter.getAndIncrement();
 
         DecorKitResponse kit = new DecorKitResponse(
-            id,
-            request.title(),
-            request.category(),
-            request.pricePerDay(),
-            request.securityDeposit(),
-            request.city()
-        );
+                id,
+                request.title(),
+                request.category(),
+                request.pricePerDay(),
+                request.securityDeposit(),
+                request.city());
 
         kits.add(kit);
         return kit;
 
     }
-
-
-
-    
 
 }

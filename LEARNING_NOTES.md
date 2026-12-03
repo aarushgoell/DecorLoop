@@ -1,0 +1,179 @@
+# DecorLoop — Spring Boot & React Learning Notes
+
+Yeh file aapki **personal revision guide** hai. Ismein har concept ko 3 sawaalon ke hisaab se explain kiya gaya hai:
+1. **Yeh kya hai?**
+2. **Isko kyon use kar rahe hain?**
+3. **Agar yeh na ho toh kya problem hogi?**
+
+---
+
+## 0. Project Foundation (Setup & Architecture)
+
+### 0.1 Monorepo (`frontend/` + `backend/`)
+- **Kya hai:** Ek hi root folder (`DecorLoop/`) ke andar React frontend aur Spring Boot backend dono alag-alag apps ke roop mein rakhe gaye hain.
+- **Kyon hai:** Dono technologies independent hain (alag ports, alag dependencies, alag build tools), lekin ek repo mein rakhne se poora project ek jagah manage hota hai.
+
+### 0.2 Maven & `pom.xml` (`backend/pom.xml`)
+- **Kya hai:** Maven Java ka build aur dependency manager hai. `pom.xml` (Project Object Model) mein project ka naam, Java version (`21`), aur saari external libraries (`<dependencies>`) likhi hoti hain (jaise frontend mein `package.json`).
+- **Kyon hai:**
+  - `spring-boot-starter-parent`: Sabhi Spring libraries ke compatible versions khud manage karta hai.
+  - `spring-boot-starter-webmvc`: Spring Boot 4.x ka web starter (Spring Boot 2/3 mein iska naam `spring-boot-starter-web` tha, jo ab deprecated hai). Iske andar **Spring MVC**, **embedded Tomcat server**, aur **Jackson (JSON converter)** ek sath milte hain.
+  - `spring-boot-devtools`: Sirf local development ke liye — `.java` file save karte hi server fast restart ho jata hai.
+  - **Important Rule:** Jab bhi `pom.xml` mein koi **nayi dependency** add karein (jaise `spring-boot-starter-validation`), toh server ko `Ctrl + C` se band karke `./mvnw spring-boot:run` se **dubara start** karna zaroori hota hai, kyunki DevTools sirf `.java` changes par restart karta hai, nayi JARs nahi load karta.
+
+### 0.3 Maven Wrapper (`mvnw` / `mvnw.cmd`)
+- **Kya hai:** Ek script jo exact Maven version (`3.10.2`) download karke project run kar deti hai.
+- **Kyon hai:** Har developer ke laptop par globally Maven install hona zaroori nahi rehta, aur sabke paas same Maven version chalta hai.
+
+### 0.4 Entry Point (`DecorLoopApplication.java`)
+- **Kya hai:** Backend yahin `main()` method se start hota hai.
+- **`@SpringBootApplication` kya karta hai:**
+  1. `@Configuration`: Spring config class banata hai.
+  2. `@EnableAutoConfiguration`: `pom.xml` ki dependencies dekh kar Tomcat, JSON, web stack khud set karta hai.
+  3. `@ComponentScan`: `com.decorloop` aur uske andar ke saare sub-packages (`controller`, `service`, `config`, etc.) scan karke Spring Beans banata hai. Isiliye yeh file hamesha **root package (`com.decorloop`)** mein rehti hai.
+
+### 0.5 Layered Architecture (`com.decorloop.*`)
+Har layer ka sirf ek kaam (**Separation of Concerns**):
+
+```text
+React Frontend
+   │  HTTP Request (JSON)
+   ▼
+controller/   → Sirf HTTP handle karta hai (Request lena, validate karna, Status + Response bhejna)
+   │  DTO
+   ▼
+service/      → Asli business logic & rules yahan rehte hain
+   │  Entity / Model
+   ▼
+repository/   → Sirf Database queries (CRUD) handle karega (future)
+```
+
+- `dto/`: API Request aur Response ke objects.
+- `entity/`: Core domain models / database tables (aur fixed domain enums jaise `KitCategory`).
+- `config/`: App-level settings classes (jaise CORS).
+- `exception/`: Custom exceptions aur global error handler (`@RestControllerAdvice`).
+- `util/`: Chote stateless helper functions.
+
+---
+
+## 1. Frontend Connection & CORS
+
+### 1.1 `HealthController.java` (`@RestController`)
+- **Kya hai:** Backend ka pehla test endpoint (`GET /api/v1/health`).
+- **Kyon hai:**
+  - `@RestController` = `@Controller` + `@ResponseBody` → Spring ko batata hai ki HTML page nahi, seedha **JSON data** return karna hai.
+  - `@RequestMapping("/api/v1/health")`: URL path aur API versioning (`/v1/`) set karta hai.
+  - `ResponseEntity<Map<String, Object>>`: Data ke sath exact HTTP Status Code (`200 OK`) control karne deta hai. (Generic type `<...>` lagana Java compiler ki raw-type warning se bachata hai.)
+
+### 1.2 `WebConfig.java` — CORS Kya Hai & Kyon Zaroori Hai?
+- **Kya hai:** Cross-Origin Resource Sharing (`WebMvcConfigurer` → `addCorsMappings`).
+- **Kyon hai:** React `http://localhost:5173` par chalta hai aur Spring Boot `http://localhost:8080` par. Port alag hone ki wajah se browser inhe **do alag origins** maanta hai aur security ke liye React ko backend call karne se block kar deta hai (**CORS Error**).
+- **Kya karta hai:** Backend explicitly browser ko bolta hai ki `http://localhost:5173` se `/api/**` par aane wali `GET`, `POST`, `PUT`, `DELETE`, `PATCH`, `OPTIONS` requests allowed hain.
+
+### 1.3 React + Vite Basics (`frontend/`)
+- **`index.html` → `src/main.jsx` → `src/App.jsx`:** React ek Single Page Application (SPA) hai. `main.jsx` HTML ke `#root` div mein `<App />` render karta hai.
+- **`.env` + `VITE_` prefix:** Vite sirf `VITE_` se start hone wale environment variables (`VITE_API_BASE_URL`) ko hi frontend JS (`import.meta.env.VITE_...`) mein expose karta hai, taaki secrets leak na hon.
+- **`services/apiClient.js`:** API calls ko UI components se alag rakhne ke liye.
+  - `async / await` + `fetch()`: Network request asynchronous hoti hai; `await` bina browser freeze kiye response ka wait karta hai.
+  - `if (!response.ok)` check isliye lagate hain kyunki `fetch()` HTTP `404` ya `500` par khud error throw nahi karta.
+- **`useState` & `useEffect` (`App.jsx`):**
+  - `useState`: Component ki memory — jab state change hoti hai, React UI ko automatically re-render karta hai.
+  - `useEffect(..., [])`: Component screen par aate hi side-effects (jaise backend call) chalane ke liye. Empty array `[]` ka matlab hai sirf **ek baar** first load par chalao (varna infinite API loop lag jayega).
+
+---
+
+## 2. Step 1 & 4 — DTOs (`DecorKitResponse` & `CreateDecorKitRequest`)
+
+### 2.1 DTO (Data Transfer Object) Kyon Banate Hain?
+- **Kya hai:** Simple data-carrier classes jo API se data bhejne (`Response`) aur lene (`Request`) ke kaam aati hain.
+- **Request aur Response DTO alag kyon?**
+  - `DecorKitResponse` mein `Long id` hota hai (client ko dikhane ke liye).
+  - `CreateDecorKitRequest` mein `id` **nahi** hota — kyunki ID user nahi bhejta, **backend khud generate karta hai** (taaki koi fake/duplicate ID na bhej sake).
+- **Future Benefit:** Database entities mein sensitive fields (jaise `passwordHash`) ho sakti hain — DTO sirf wahi fields expose karta hai jo frontend ko chahiye.
+
+### 2.2 Java `record` Kyon Use Kiya?
+- **Kya hai:** Java ka concise syntax jo immutable data class ek hi jagah bana deta hai (constructor, getters like `kit.title()`, `equals`, `hashCode`, `toString` sab automatically milte hain).
+- **Agar na use karte:** Har DTO mein 40–50 lines ka boilerplate code likhna padta.
+
+### 2.3 `BigDecimal` Kyon, `double` Kyon Nahi?
+- **Kya hai:** Exact decimal math ke liye Java class (`java.math.BigDecimal`).
+- **Kyon:** `double` / `float` mein binary floating-point rounding errors aate hain (jaise `0.1 + 0.2 = 0.30000000000000004`). Paiso (rental price, deposit, commission) ke liye industry mein hamesha `BigDecimal` (String constructor `new BigDecimal("1200.00")` ke sath) use karte hain.
+
+---
+
+## 3. Step 2 — Service Layer (`DecorKitService.java`)
+
+### 3.1 `@Service` aur Spring Bean (IoC Container)
+- **Kya hai:** `@Service` Spring ko batata hai ki is class mein business logic hai aur app start hote hi iska **ek object ("Bean")** Spring ke IoC Container mein bana kar rakh lo.
+- **Kyon:** Baar-baar `new DecorKitService()` nahi banana padta, aur Controller ko jab zaroorat hogi Spring khud yeh object inject kar dega.
+
+### 3.2 `List` vs `ArrayList` (Program to an Interface)
+- Field declaration mein `private final List<DecorKitResponse> kits = new ArrayList<>();` likhna best practice hai.
+- **Kyon:** `List` ek contract (interface) hai; future mein implementation badal kar `CopyOnWriteArrayList` karne par baaki code nahi tootega.
+
+### 3.3 `List.copyOf(kits)` aur `Optional<DecorKitResponse>`
+- **`List.copyOf(kits)`:** Unmodifiable copy return karta hai taaki controller ya koi bahari code galti se service ki internal list ko `add`/`remove` na kar sake.
+- **`Optional<T>`:** "Item mila ya nahi mila" ko safely represent karta hai (`NullPointerException` se bachata hai).
+
+### 3.4 `AtomicLong` (Thread-Safe ID Counter)
+- **Kya hai:** `java.util.concurrent.atomic.AtomicLong` (`idCounter.getAndIncrement()`).
+- **Kyon:** Web server par multiple requests alag threads par ek sath chal sakti hain. Normal `long++` mein race condition (duplicate ID) aa sakti hai; `AtomicLong` har call par guaranteed unique number deta hai.
+
+---
+
+## 4. Step 3 & 5 — Controller Layer (`DecorKitController.java`)
+
+### 4.1 Constructor Injection (Dependency Injection)
+```java
+private final DecorKitService decorKitService;
+
+DecorKitController(DecorKitService decorKitService) {
+    this.decorKitService = decorKitService;
+}
+```
+- **Kya hai:** Controller apni dependency (`DecorKitService`) khud `new` karne ke bajaye constructor se maangta hai, aur Spring khud `@Service` bean pass kar deta hai.
+- **Field `@Autowired` ke bajaye Constructor Injection kyon?**
+  - Field `final` reh sakti hai (immutable & safe).
+  - Unit testing mein mock service pass karna bahut aasan hota hai.
+  - Agar dependency missing ho toh app start hote hi turant error pakad mein aa jata hai.
+
+### 4.2 `@PathVariable`, `@RequestBody`, aur HTTP Status Codes
+- **`@GetMapping("/{id}")` + `@PathVariable Long id`:** URL path se dynamic value (`/kits/1`) extract karta hai.
+- **`@PostMapping` + `@RequestBody`:** Request ki JSON body ko Java DTO (`CreateDecorKitRequest`) mein convert karta hai.
+- **Status Codes:**
+  - `200 OK`: Read (`GET`) successful.
+  - `201 Created` (`HttpStatus.CREATED`): Naya resource create (`POST`) successful.
+  - `404 Not Found` (`ResponseEntity.notFound().build()`): Requested ID exist nahi karti.
+
+---
+
+## 5. Step 6 — Input Validation & Enum (`KitCategory`)
+
+### 5.1 Bean Validation (`spring-boot-starter-validation` + `@Valid`)
+- **Kya hai:** Controller ke gate par hi invalid input reject karne ka standard tareeka.
+- **Kyon:** Bina validation ke koi bhi empty title `""` ya negative price `-500` save kar sakta hai.
+- **Annotations:**
+  - `@NotBlank`: Sirf `String` ke liye (`null`, `""`, aur `"   "` spaces teeno reject).
+  - `@NotNull`: Objects, `BigDecimal`, aur **Enums** ke liye (`null` reject).
+  - `@Positive`: Number strictly `> 0` hona chahiye (`pricePerDay`).
+  - `@PositiveOrZero`: Number `>= 0` hona chahiye (`securityDeposit`).
+  - `@Valid`: Controller parameter (`@Valid @RequestBody ...`) par lagana **compulsory** hai, warna DTO ke rules check hi nahi honge!
+
+### 5.2 `enum KitCategory` (`entity/KitCategory.java`)
+- **Kya hai:** Allowed categories ki fixed list (`BIRTHDAY`, `ANNIVERSARY`, `BABY_SHOWER`).
+- **Kyon:** `String` rakhne par typos (`"birthday"`, `"bday"`, `"xyz"`) aa sakte hain. `enum` **type-safety** deta hai — sirf valid values hi accept hoti hain.
+- **Important Rule:** Enum par `@NotBlank` **nahi** lagate (`UnexpectedTypeException` aata hai) — hamesha **`@NotNull`** lagate hain!
+- **Java Naming Rule:** Enum/Class ka naam hamesha Capital letter (**PascalCase**) se hota hai (`KitCategory.java`).
+
+---
+
+## 6. Step 7A (Current Step) — Global Exception Handling (`@RestControllerAdvice`)
+
+### 6.1 Problem Kya Hai?
+- Jab `@Valid` fail hota hai (ya galat JSON / galat enum aata hai), toh Spring Boot ka default error response ek bada ugly JSON aur poora Java stack trace bhej deta hai.
+- Production apps mein kabhi stack trace client ko nahi dikhate — aur React frontend ko field-wise clean error messages chahiye hote hain.
+
+### 6.2 `@RestControllerAdvice` & `@ExceptionHandler`
+- **`@RestControllerAdvice`:** Poore app ke saare controllers ke liye ek **central error-handling class** (`GlobalExceptionHandler.java` in `exception/`). Har controller mein `try-catch` likhne ki zaroorat khatam ho jati hai.
+- **`@ExceptionHandler(MethodArgumentNotValidException.class)`:** Jab bhi `@Valid` fail ho, Spring automatically is method ko call karta hai — jahan hum `ApiErrorResponse` DTO mein clean status (`400`), message, aur `fieldErrors` map return karte hain.
+
