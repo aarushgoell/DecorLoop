@@ -176,4 +176,52 @@ DecorKitController(DecorKitService decorKitService) {
 ### 6.2 `@RestControllerAdvice` & `@ExceptionHandler`
 - **`@RestControllerAdvice`:** Poore app ke saare controllers ke liye ek **central error-handling class** (`GlobalExceptionHandler.java` in `exception/`). Har controller mein `try-catch` likhne ki zaroorat khatam ho jati hai.
 - **`@ExceptionHandler(MethodArgumentNotValidException.class)`:** Jab bhi `@Valid` fail ho, Spring automatically is method ko call karta hai — jahan hum `ApiErrorResponse` DTO mein clean status (`400`), message, aur `fieldErrors` map return karte hain.
+- **`@ExceptionHandler(HttpMessageNotReadableException.class)`:** Jab request ki JSON body toot-phoot ho (malformed JSON) ya koi invalid `enum` value bheji jaaye (jaise `"category": "PIZZA"` in `POST` body), toh Jackson parsing ke time yeh exception throw hoti hai.
+- **SLF4J `Logger` (`LoggerFactory.getLogger(...)`):** Production mein kabhi `System.out.println()` use nahi karte — `log.warn(...)` / `log.error(...)` use karte hain kyunki ismein timestamp, thread name, log level (`INFO/WARN/ERROR`), aur log file rotation support hota hai.
+
+---
+
+## 7. Step 7B — Query Filtering (`@RequestParam`)
+
+### 7.1 Yeh Kya Hai aur Kyon Use Kar Rahe Hain?
+- **Kya hai:** URL mein `?` ke baad aane wale optional key-value parameters (e.g. `GET /api/v1/kits?city=Jaipur&category=BIRTHDAY`) ko Spring **`@RequestParam`** se read karta hai.
+- **Kyon use karte hain:** Real marketplace mein hazaron kits hoti hain. Saara data frontend (React) par bhejkar filter karna slow aur unscalable hota hai — isliye **location (`city`) aur `category` filtering backend par** karte hain.
+- **Agar yeh na ho toh:** Customer ko Jaipur ki birthday kit dhoondhne ke liye poore India ki wedding/anniversary kits download karni padengi.
+
+### 7.2 `@PathVariable` vs `@RequestParam` (Interview Classic)
+| Feature | `@PathVariable` | `@RequestParam` |
+| :--- | :--- | :--- |
+| **URL Format** | `/api/v1/kits/{id}` (`/kits/1`) | `/api/v1/kits?city=Jaipur&category=BIRTHDAY` |
+| **Use Case** | Ek specific resource identify karne ke liye | List ko filter, search, ya sort karne ke liye |
+| **Optional?** | Generally mandatory | `required = false` se easily optional (`null` milta hai) |
+
+### 7.3 Filtering Edge Cases (Industry Best Practices)
+1. **Null & Blank Check (`city != null && !city.isBlank()`):** Agar client `?city=` (empty string) bhej de toh `city` `null` nahi hogi — bina `isBlank()` check ke `0` results aayenge.
+2. **Case-Insensitive + Trim (`equalsIgnoreCase(city.trim())`):** User `?city=jaipur` ya `?city= jaipur ` bheje tab bhi `"Jaipur"` match hona chahiye.
+3. **Enum in `@RequestParam`:** `@RequestParam(required = false) KitCategory category` likhne par Spring URL string ko khud `KitCategory` enum mein convert kar deta hai.
+
+---
+
+## 8. Step 8 — Custom Exceptions & Complete Error Handling
+
+### 8.1 `HttpMessageNotReadableException` vs `MethodArgumentTypeMismatchException` (Interview Classic)
+| Exception | Kab aati hai? | Example |
+| :--- | :--- | :--- |
+| **`HttpMessageNotReadableException`** | Jab `@RequestBody` (JSON) toot-phoot ho ya body mein galat `enum` ho | `POST /kits` mein `"category": "PIZZA"` |
+| **`MethodArgumentTypeMismatchException`** | Jab `@RequestParam` ya `@PathVariable` galat type/enum ka ho | `GET /kits?category=PIZZA` ya `GET /kits/abc` (`id` Long hai) |
+
+- Dono client ki galti hain, isliye dono par **`400 Bad Request`** return karna chahiye.
+
+### 8.2 Custom `ResourceNotFoundException` (`404` JSON Body ke liye)
+- **Kya hai:** `exception/` package mein ek custom class `ResourceNotFoundException extends RuntimeException`.
+- **Kyon use karte hain:**
+  - `ResponseEntity.notFound().build()` khali body deta hai; frontend ko samajh nahi aata *kya* nahi mila.
+  - Service layer mein jab ID na mile, toh `throw new ResourceNotFoundException(...)` karte hain, aur `GlobalExceptionHandler` usse pakad kar `404 Not Found` + `ApiErrorResponse` JSON bhej deta hai.
+- **Interview Question: `RuntimeException` (Unchecked) kyon, `Exception` (Checked) kyon nahi?**
+  1. Har method par `throws ...` likhne ka clutter nahi hota.
+  2. Spring ka `@Transactional` by default **sirf `RuntimeException` par database rollback** karta hai, checked `Exception` par nahi!
+
+### 8.3 Sneak Peek: Spring Singleton Bean & Thread-Safety Bug
+- Spring ke `@Service` / `@RestController` beans **by default Singleton** hote hain (poori app mein sirf 1 object, jise hazaron concurrent user threads ek sath use karte hain).
+- Isiliye `ArrayList` (non-thread-safe) par ek sath `add()` aur `stream()` chalne par `ConcurrentModificationException` aa sakta hai — jise hum next step mein thread-safe collection (`ConcurrentHashMap` / `CopyOnWriteArrayList`) se fix karenge.
 

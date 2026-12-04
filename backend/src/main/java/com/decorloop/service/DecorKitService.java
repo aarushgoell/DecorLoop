@@ -37,8 +37,15 @@ public class DecorKitService {
 
     }
 
-    public List<DecorKitResponse> getKits() {
-        return List.copyOf(kits);
+    public List<DecorKitResponse> getKits(String city, KitCategory category) {
+        // return List.copyOf(kits);
+
+        return kits.stream()
+                .filter(kit -> city == null || city.isBlank() ||
+                        kit.city().trim().equalsIgnoreCase(city.trim()))
+                .filter(kit -> category == null || kit.category() == category)
+                .toList();
+
     }
 
     public Optional<DecorKitResponse> getKitById(Long id) {
