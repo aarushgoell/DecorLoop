@@ -137,13 +137,14 @@ DecorKitController(DecorKitService decorKitService) {
   - Unit testing mein mock service pass karna bahut aasan hota hai.
   - Agar dependency missing ho toh app start hote hi turant error pakad mein aa jata hai.
 
-### 4.2 `@PathVariable`, `@RequestBody`, aur HTTP Status Codes
+### 4.2 `@PathVariable`, `@RequestParam`, `@RequestBody`, aur HTTP Status Codes
 - **`@GetMapping("/{id}")` + `@PathVariable Long id`:** URL path se dynamic value (`/kits/1`) extract karta hai.
+- **`@RequestParam(required = false)`:** URL ke optional query parameters (`/kits?city=Jaipur&category=BIRTHDAY`) accept karne ke liye. `required = false` lagane se agar user parameter na bheje toh value `null` aati hai (error nahi aata).
 - **`@PostMapping` + `@RequestBody`:** Request ki JSON body ko Java DTO (`CreateDecorKitRequest`) mein convert karta hai.
 - **Status Codes:**
   - `200 OK`: Read (`GET`) successful.
   - `201 Created` (`HttpStatus.CREATED`): Naya resource create (`POST`) successful.
-  - `404 Not Found` (`ResponseEntity.notFound().build()`): Requested ID exist nahi karti.
+  - `404 Not Found`: Requested ID exist nahi karti.
 
 ---
 
@@ -225,3 +226,52 @@ DecorKitController(DecorKitService decorKitService) {
 - Spring ke `@Service` / `@RestController` beans **by default Singleton** hote hain (poori app mein sirf 1 object, jise hazaron concurrent user threads ek sath use karte hain).
 - Isiliye `ArrayList` (non-thread-safe) par ek sath `add()` aur `stream()` chalne par `ConcurrentModificationException` aa sakta hai — jise hum next step mein thread-safe collection (`ConcurrentHashMap` / `CopyOnWriteArrayList`) se fix karenge.
 
+
+
+
+---
+
+## 9. Step 9 — Real Database Setup (PostgreSQL + JPA + Flyway)
+
+### 9.1 Spring Data JPA + Hibernate Kya Hai?
+- **Kya hai:**
+  - **JPA (Jakarta Persistence):** Ek Java specification jo Java objects (`@Entity`) ko SQL tables se map karti hai (ORM — Object-Relational Mapping).
+  - **Hibernate:** JPA ko chalane wala engine.
+  - **Spring Data JPA:** Aapko `JpaRepository` deta hai jisse bina SQL likhe `save()`, `findById()`, `findAll(Pageable)` mil jate hain.
+- **Kyon use karte hain:** Har table ke liye manually JDBC connections aur `ResultSet` parsing code nahi likhna padta.
+
+### 9.2 Flyway Migrations (`ddl-auto=validate`) vs `ddl-auto=update` (Most Important Industry Rule!)
+- **Tutorials mein kya galat dikhate hain:** `spring.jpa.hibernate.ddl-auto=update` (Hibernate khud tables banata/badalta hai).
+- **Production mein `ddl-auto=update` kyon BAN hota hai?**
+  - Purane columns delete nahi karta, data loss/corruption ka risk rehta hai, aur team mein DB schema changes ka koi SQL history track nahi rehta.
+- **Industry Standard:**
+  1. **`db/migration/V1__create_decor_kits_table.sql`** jaise versioned SQL scripts **Flyway** ke through chalao (naming rule: `V<number>__<description>.sql` — **double underscore `__`**!). Flyway `flyway_schema_history` table mein track rakhta hai ki kaunsi migration chal chuki hai.
+  2. **`spring.jpa.hibernate.ddl-auto=validate`** rakho — app start hote hi Hibernate verify karta hai ki aapki Java `@Entity` aur PostgreSQL table 100% match karti hain (mismatch ho toh app start hone se pehle hi fail ho jati hai!).
+
+### 9.3 `spring.jpa.open-in-view=false`
+- **Kya hai:** Default `true` hone par DB session Controller/JSON serialization tak khula rehta hai, jisse hidden/slow queries (`N+1` problem) Controller mein chupke se chalti hain.
+- **Industry Standard:** `false` rakhna — taaki saara data fetching strictly `Service` layer ke andar hi ho.
+
+### 9.4 Spring Boot 4.x Starters & Env Vars
+- Spring Boot 4.2.0 mein Flyway ka dedicated starter **`spring-boot-starter-flyway`** + PostgreSQL ke liye **`flyway-database-postgresql`** lagta hai.
+- `application.properties` mein `${DB_URL:...}`, `${DB_USER:...}`, `${DB_PASSWORD:...}` syntax se local default ke sath production mein environment variables inject kiye ja sakte hain (kabhi real production passwords Git mein commit nahi karte!).
+
+---
+
+## 10. Step 10A — JPA `@Entity` & `JpaRepository`
+
+### 10.1 `@Entity` Class `record` Kyon Nahi Ho Sakti?
+- DTO (`DecorKitResponse`) immutable `record` hota hai, lekin JPA `@Entity` (`DecorKit`) ek **normal class** hoti hai jisme **`protected DecorKit() {}`** (no-arg constructor) zaroori hota hai.
+- **Kyon?** Hibernate reflection aur lazy proxy subclasses banata hai, jo `final` classes (`record`) par kaam nahi karte. Constructor ko `protected` rakhne se Hibernate usko call kar sakta hai, par aapka code galti se empty/invalid object nahi banata.
+
+### 10.2 `@Enumerated(EnumType.STRING)` — Kabhi `ORDINAL` Nahi!
+- **Trap:** Default `@Enumerated` enum ko number (`0`, `1`, `2` = `EnumType.ORDINAL`) ke roop mein save karta hai. Agar kal `KitCategory` ke beech mein nayi value add hui toh saare purane DB rows galat category dikhane lagengi!
+- **Rule:** Hamesha **`@Enumerated(EnumType.STRING)`** lagayein taaki DB mein `"BIRTHDAY"`, `"ANNIVERSARY"` text save ho.
+
+### 10.3 `@GeneratedValue(strategy = GenerationType.IDENTITY)` & `@PrePersist` / `@PreUpdate`
+- **`GenerationType.IDENTITY`:** PostgreSQL ki `GENERATED BY DEFAULT AS IDENTITY` column se DB khud unique ID generate karta hai.
+- **`@PrePersist` & `@PreUpdate`:** Row insert hone se pehle `createdAt`/`updatedAt` aur update hone par `updatedAt` automatically set ho jate hain — developer ko har jagah `Instant.now()` manually set nahi karna padta.
+
+### 10.4 `JpaRepository` + `JpaSpecificationExecutor`
+- **`JpaRepository<DecorKit, Long>`:** Built-in CRUD + `Pageable` pagination/sorting deta hai.
+- **`JpaSpecificationExecutor<DecorKit>`:** Optional multi-field filters (`city`, `category`, future mein `minPrice`, `maxPrice`) ko cleanly dynamic SQL `WHERE` clauses mein badalne ka industry-standard tareeka hai (bina 10 alag `findBy...` methods banaye!).

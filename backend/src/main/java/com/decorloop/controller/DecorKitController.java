@@ -39,7 +39,7 @@ public class DecorKitController {
 
     @GetMapping("/{id}")
     public ResponseEntity<DecorKitResponse> getKitById(@PathVariable Long id) {
-        return decorKitService.getKitById(id).map(ResponseEntity::ok).orElse(ResponseEntity.notFound().build());
+        return ResponseEntity.status(HttpStatus.OK).body(decorKitService.getKitById(id));
     }
 
     @PostMapping

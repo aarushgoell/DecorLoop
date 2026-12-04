@@ -3,7 +3,7 @@ package com.decorloop.service;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.springframework.stereotype.Service;
@@ -11,11 +11,12 @@ import org.springframework.stereotype.Service;
 import com.decorloop.dto.CreateDecorKitRequest;
 import com.decorloop.dto.DecorKitResponse;
 import com.decorloop.entity.KitCategory;
+import com.decorloop.exception.ResourceNotFoundException;
 
 @Service
 public class DecorKitService {
 
-    private final List<DecorKitResponse> kits = new ArrayList<>();
+    private final List<DecorKitResponse> kits = new CopyOnWriteArrayList<>();
 
     private final AtomicLong idCounter = new AtomicLong(3);
 
@@ -48,11 +49,12 @@ public class DecorKitService {
 
     }
 
-    public Optional<DecorKitResponse> getKitById(Long id) {
+    public DecorKitResponse getKitById(Long id) {
 
         return kits.stream()
                 .filter(kit -> kit.id().equals(id))
-                .findFirst();
+                .findFirst()
+                .orElseThrow(() -> new ResourceNotFoundException("Kit not found with id:" + id));
     }
 
     public DecorKitResponse createKit(CreateDecorKitRequest request) {
