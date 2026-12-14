@@ -3,12 +3,15 @@ package com.decorloop.service;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.decorloop.dto.CreateDecorKitRequest;
 import com.decorloop.dto.DecorKitResponse;
+import com.decorloop.dto.PagedResponse;
 import com.decorloop.dto.UpdateDecorKitRequest;
 import com.decorloop.entity.DecorKit;
 import com.decorloop.entity.KitCategory;
@@ -32,7 +35,8 @@ public class DecorKitService {
         }
 
         @Transactional(readOnly = true)
-        public List<DecorKitResponse> getKits(String city, KitCategory category) {
+        public PagedResponse<DecorKitResponse> getKits(String city, KitCategory category, String search,
+                        Pageable pageable) {
 
                 Specification<DecorKit> spec = (root, query, cb) -> {
 
@@ -50,11 +54,18 @@ public class DecorKitService {
                                                 cb.equal(root.get("category"), category));
                         }
 
+                        if (search != null && !search.isBlank()) {
+                                predicates.add(cb.like(cb.lower(root.get("title")),
+                                                "%" + search.trim().toLowerCase() + "%"));
+                        }
+
                         return cb.and(predicates.toArray(new Predicate[0]));
 
                 };
 
-                return kitRepository.findAll(spec).stream().map(this::toResponse).toList();
+                Page<DecorKitResponse> page =  kitRepository.findAll(spec,pageable).map(this::toResponse);
+
+                return new PagedResponse<>(page.getContent(), page.getNumber(), page.getSize(), page.getTotalElements(), page.getTotalPages(),page.isLast());
 
         }
 

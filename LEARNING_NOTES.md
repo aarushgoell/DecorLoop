@@ -350,6 +350,7 @@ DecorKitController(DecorKitService decorKitService) {
 - **Problem:** Agar DB mein 50,000 kits hain aur `GET /api/v1/kits` `List` return kare, toh server poori table RAM mein load karega (**OutOfMemoryError / Slow API**).
 - **Solution (`Pageable`):** Spring Data JPA automatically URL params (`?page=0&size=10&sort=pricePerDay,asc`) ko `Pageable` object mein convert karta hai aur SQL mein `LIMIT` + `OFFSET` + `ORDER BY` chalata hai.
 - **DoS Protection (`max-page-size`):** `application.properties` mein `spring.data.web.pageable.max-page-size=50` lagane se koi hacker `?size=999999` bhejkar server crash nahi kar sakta.
+- **Deterministic Sorting (`@PageableDefault`):** Controller mein `@PageableDefault(size = 10, sort = "createdAt", direction = Sort.Direction.DESC) Pageable pageable` lagana zaroori hai — bina `ORDER BY` ke PostgreSQL har query par alag order mein rows de sakta hai, jisse Page 1 ka item Page 2 mein repeat ya miss ho sakta hai!
 
 ### 13.2 `Page<T>` vs `Slice<T>` & `PagedResponse<T>` (Interview Classic!)
 | Type | Extra `COUNT(*)` Query? | Kab use karein? |
@@ -358,6 +359,7 @@ DecorKitController(DecorKitService decorKitService) {
 | **`Slice<T>`** | Nahi (`size + 1` rows fetch karke `hasNext` batata hai) | Infinite scroll ("Load More") ke liye (faster!) |
 
 - **Custom `PagedResponse<T>` Record Kyon?** Spring `PageImpl` ko seedha JSON mein serialize karne par unstable JSON structure ki warning deta hai. `PagedResponse<T>` (`content`, `page`, `size`, `totalElements`, `totalPages`, `last`) frontend ko clean aur stable contract deta hai.
+- **Common Trap (`page.map(...)` vs `page.stream().map(...)`):** `Page<T>` ke paas `Optional` ki tarah apna khud ka `.map(this::toResponse)` method hota hai — agar `.stream()` laga doge toh pagination metadata (`totalPages`, `totalElements`) kho kar `Stream` ban jayega! Isliye seedha `kitRepository.findAll(spec, pageable).map(this::toResponse)` likhte hain.
 
 ### 13.3 Keyword Search (`LIKE`) & PostgreSQL Expression Indexes (Query Optimization)
 - **Keyword Search (`Specification`):** `cb.like(cb.lower(root.get("title")), "%" + search.trim().toLowerCase() + "%")` SQL mein `LOWER(title) LIKE '%balloon%'` chalata hai.

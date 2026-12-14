@@ -4,6 +4,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.decorloop.dto.CreateDecorKitRequest;
 import com.decorloop.dto.DecorKitResponse;
+import com.decorloop.dto.PagedResponse;
 import com.decorloop.dto.UpdateDecorKitRequest;
 import com.decorloop.entity.KitCategory;
 import com.decorloop.service.DecorKitService;
@@ -13,8 +14,9 @@ import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
-import java.util.List;
-
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort.Direction;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -35,9 +37,10 @@ public class DecorKitController {
     }
 
     @GetMapping
-    public ResponseEntity<List<DecorKitResponse>> getKits(@RequestParam(required = false) String city,
-            @RequestParam(required = false) KitCategory category) {
-        return ResponseEntity.status(HttpStatus.OK).body(decorKitService.getKits(city, category));
+    public ResponseEntity<PagedResponse<DecorKitResponse>> getKits(@RequestParam(required = false) String city,
+            @RequestParam(required = false) KitCategory category , @RequestParam(required = false) String search,
+             @PageableDefault(size =  10,sort = "createdAt" ,direction = Direction.DESC ) Pageable pageable) {
+        return ResponseEntity.status(HttpStatus.OK).body(decorKitService.getKits(city, category ,search, pageable));
     }
 
     @GetMapping("/{id}")
@@ -47,6 +50,7 @@ public class DecorKitController {
 
     @PostMapping
     public ResponseEntity<DecorKitResponse> createKit(@Valid @RequestBody CreateDecorKitRequest request) {
+        
         return ResponseEntity.status(HttpStatus.CREATED).body(decorKitService.createKit(request));
     }
 
