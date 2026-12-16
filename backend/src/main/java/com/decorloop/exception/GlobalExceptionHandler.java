@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import com.decorloop.dto.ApiErrorResponse;
+import org.springframework.data.core.PropertyReferenceException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -80,6 +81,26 @@ public class GlobalExceptionHandler {
                 Instant.now());
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
     }
+
+
+    @ExceptionHandler(PropertyReferenceException.class)
+    public ResponseEntity<ApiErrorResponse> handleQueryValueMisMatch(PropertyReferenceException ex) {
+        
+    String message = "Invalid sort property: " + ex.getPropertyName();
+
+    log.warn("Property Reference Error: {}", message);
+
+        ApiErrorResponse response = new ApiErrorResponse(
+                HttpStatus.BAD_REQUEST.value(),
+                "Bad Request",
+                message,
+                Map.of(),
+                Instant.now());
+
+
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
+    }
+
 
     @ExceptionHandler(Exception.class)
 

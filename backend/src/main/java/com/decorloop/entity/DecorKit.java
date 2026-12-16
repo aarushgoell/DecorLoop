@@ -29,6 +29,10 @@ public class DecorKit {
     @Column(nullable = false, length = 100)
     private String city;
 
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)    
+    @JoinColumn(name = "seller_id" , nullable = false)
+    private User seller;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -74,6 +78,14 @@ public class DecorKit {
 
     public String getTitle() {
         return title;
+    }
+
+    public User getSeller(){
+        return seller;
+    }
+
+    public void setSeller(User seller){
+        this.seller = seller;
     }
 
     public void setTitle(String title) {

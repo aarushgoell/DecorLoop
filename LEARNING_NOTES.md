@@ -364,3 +364,61 @@ DecorKitController(DecorKitService decorKitService) {
 ### 13.3 Keyword Search (`LIKE`) & PostgreSQL Expression Indexes (Query Optimization)
 - **Keyword Search (`Specification`):** `cb.like(cb.lower(root.get("title")), "%" + search.trim().toLowerCase() + "%")` SQL mein `LOWER(title) LIKE '%balloon%'` chalata hai.
 - **PostgreSQL Expression Index Trap:** Kyonki hum query mein `LOWER(city)` use karte hain, ek normal `CREATE INDEX ON decor_kits(city)` kaam **nahi** karega — PostgreSQL ko **`CREATE INDEX idx_decor_kits_city_lower ON decor_kits (LOWER(city))`** chahiye hota hai taaki Sequential Scan ki jagah fast Index Scan chale!
+
+### 13.4 Safe Sorting (`PropertyReferenceException`) & `V2` Index Migration
+- **Problem:** Agar client `?sort=hackerField,asc` bhej de (jo field `DecorKit` entity mein exist hi nahi karti), toh Spring Data **`PropertyReferenceException`** (`org.springframework.data.core.PropertyReferenceException` in Spring Boot 4.x) throw karta hai.
+- **Kyon handle karte hain:** Bina `@ExceptionHandler` ke yeh `500 Internal Server Error` ban jata hai, jabki galti client ke query param ki hai (`400 Bad Request`).
+- **Logging & Security Rule (4xx vs 5xx):** Client mistakes (`400`, `404`) par hamesha `log.warn(...)` lagayein (`log.error` + stack trace nahi, warna monitoring alerts trigger hongi), aur error message mein internal class name (`ex.getMessage()`) ke bajaye sirf `ex.getPropertyName()` dikhayein!
+- **Database Indexes (`V2__add_decor_kits_indexes.sql`):**
+  - `LOWER(city)` index → city filter fast karne ke liye.
+  - `(category)` index → category filter fast karne ke liye.
+  - `(created_at DESC)` index → default `@PageableDefault(sort = "createdAt", direction = DESC)` bina poori table memory mein sort kiye fast page return karne ke liye!
+
+---
+
+## 14. Step 13 — Multi-Entity Relationships (`User` ↔ `DecorKit`)
+
+### 14.1 Foreign Key & Safe Flyway Migration (`V3`)
+- **Kyon:** Abhi `decor_kits` orphan hai — pata hi nahi kit kis Seller ki hai. Real marketplace mein har `DecorKit` ek `User` (`SELLER`) ko belong karti hai (`seller_id` Foreign Key → `users(id)`).
+- **Production Migration Trap (Backfill Rule):** Agar `decor_kits` table mein pehle se rows hain aur aap seedha `ALTER TABLE decor_kits ADD COLUMN seller_id BIGINT NOT NULL` chalayein, toh PostgreSQL crash kar dega (`contains null values`)!
+- **Safe Migration Pattern:**
+  1. `users` table banao aur ek default/seed seller insert karo.
+  2. `seller_id` ko pehle nullable add karo, existing rows ko seed seller ID se `UPDATE` (backfill) karo, phir `ALTER TABLE decor_kits ALTER COLUMN seller_id SET NOT NULL;` + `FOREIGN KEY (seller_id) REFERENCES users(id)` + `CREATE INDEX` lagao!
+- **PostgreSQL Bonus Power (Transactional DDL):** Agar `V3` migration ke beech mein koi syntax error aaye, toh PostgreSQL poora DDL transaction rollback kar deta hai — aadhi-adhoori tables DB mein nahi bachti!
+
+### 14.2 `@ManyToOne(fetch = FetchType.LAZY)` — Sabse Important JPA Rule!
+- **Default Trap:** JPA mein `@ManyToOne` by default **`FetchType.EAGER`** hota hai — matlab har kit query par `users` table bhi automatically load hoti hai chahe zaroorat ho ya na ho!
+- **Industry Rule:** Hamesha **`@ManyToOne(fetch = FetchType.LAZY)`** lagao (`@OneToMany` pehle se `LAZY` hota hai). Jab seller ka naam chahiye ho tabhi load karo.
+- **N+1 Query Problem Kya Hai?**
+  - Agar 10 kits load karke loop mein `kit.getSeller().getName()` call karoge (with `LAZY`), toh **1 query (10 kits)** + **10 alag queries (10 sellers)** = **11 SQL queries** chalengi!
+  - **Fix:** Repository mein **`@EntityGraph(attributePaths = "seller")`** ya JPQL **`JOIN FETCH`** use karke 1 hi SQL `JOIN` mein sab load kar lena!
+
+### 14.3 Flyway Golden Rule: Applied Migration Kabhi Edit Mat Karo! (Checksum Trap)
+- **Rule:** Ek baar koi migration file (`V3__...`) DB par apply ho jaaye, toh use **dubara edit mat karo**!
+- **Kyon?** Flyway `flyway_schema_history` table mein har applied file ka **checksum** store karta hai. File edit karne par next startup mein app crash ho jayegi: *"Migration checksum mismatch"*.
+- **Solution:** Naye changes (`NOT NULL` constraints ya missing index) ke liye hamesha ek **nayi versioned file (`V4__...`)** banayein.
+
+### 14.4 Spring Data Derived Query Methods (`UserRepository`)
+- **Kya hai:** `UserRepository` mein sirf method ka naam likhne (`Optional<User> findByEmailIgnoreCase(String email);` / `boolean existsByEmailIgnoreCase(String email);`) se Spring Data JPA **bina SQL likhe** khud query generate kar deta hai (`SELECT * FROM users WHERE LOWER(email) = LOWER(?)`).
+- **Return Type Rule (`existsBy...`):** `findBy...` `Optional<T>` / `List<T>` return karta hai, lekin **`existsBy...` hamesha `boolean` return karta hai** (`Optional` nahi!).
+- **PostgreSQL Reserved Keyword Trap (`@Table(name = "users")`):** SQL/PostgreSQL mein `user` ek reserved keyword hai (current DB user ke liye) — isliye table aur `@Table(name = ...)` hamesha plural **`users`** rakhte hain!
+- **Email Case-Sensitivity Trap:** Signup/Login mein `"Aarush@gmail.com"` aur `"aarush@gmail.com"` same user hai — isliye hamesha **`IgnoreCase`** (aur `.trim().toLowerCase()` before saving) use karte hain!
+
+### 14.5 Hibernate `ddl-auto=validate` Ek-Tarfa Check Kyon Karta Hai? (Zero-Downtime Rule!)
+- **Sawaal:** Agar DB table (`decor_kits`) mein `seller_id` column hai par Java `@Entity` mein nahi hai, toh `ddl-auto=validate` fail kyon nahi hota?
+- **Answer (One-Way Validation):** Hibernate sirf **Entity → DB** check karta hai (*"Entity ki har field ke liye DB mein column hai ya nahi?"*). DB mein extra columns ya extra tables (`users`) hone par startup **fail nahi hota**.
+- **Production Reason (Rolling Deployments):** Zero-downtime deploy mein pehle DB migration (`V3`) chalti hai jabki purana app code abhi bhi chal raha hota hai. Agar extra DB columns par app crash hoti toh rolling upgrades kabhi nahi ho paate!
+- *(Catch: Startup pass ho jayega, par agar DB column `NOT NULL` hai aur Entity mein map nahi hai, toh runtime par `INSERT` PostgreSQL `not-null constraint` se fail hoga — isliye Step 13B/13C mein Entity ko sync karna zaroori hai!)*
+
+---
+
+## 15. Step 13C — Seller Linking & N+1 Query Problem Fix (`@EntityGraph`)
+
+### 15.1 N+1 Query Problem Kya Hai? (Interview #1 JPA Question!)
+- Jab `DecorKit` par `@ManyToOne(fetch = FetchType.LAZY)` laga ho aur `toResponse(kit)` mein aap `kit.getSeller().getName()` call karein:
+  - **Bina fix ke:** Pehle `1` query 10 kits laati hai (`SELECT * FROM decor_kits LIMIT 10`), phir har kit ke seller ka naam laane ke liye up to `N` alag `SELECT * FROM users WHERE id = ?` queries chalti hain (**Total = 1 + N queries!**).
+  - *(Note: `kit.getSeller().getId()` extra query nahi chalata kyunki `seller_id` pehle se `decor_kits` row mein Hibernate proxy ke paas hota hai — query `getName()` par trigger hoti hai!)*
+
+### 15.2 Solution: `@EntityGraph(attributePaths = "seller")`
+- **Kya karta hai:** `DecorKitRepository` mein `findAll(Specification<DecorKit> spec, Pageable pageable)` aur `findById(Long id)` override karke `@EntityGraph(attributePaths = "seller")` lagane se Hibernate ek hi SQL query mein **`LEFT JOIN users`** karke kit + seller dono ek sath laata hai (`1` query instead of `1 + N`)!
+- **Pagination Safe Rule (Interview Gold!):** `@ManyToOne` (to-one) par `@EntityGraph` + `Pageable` 100% SQL `LIMIT/OFFSET` ke sath chalta hai. (Lekin `@OneToMany` collection par `JOIN FETCH` + `Pageable` memory warning `HHH90003004` deta hai!)
